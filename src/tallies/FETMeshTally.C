@@ -108,11 +108,19 @@ FETMeshTally::storeResultsInner(const std::vector<unsigned int> & var_numbers,
         _openmc_problem.tallyMultiplier(_tally_score[local_score], _local_mean_tally[local_score]) *
         _openmc_problem.scaling() * _openmc_problem.scaling() * _openmc_problem.scaling();
 
-    if (!is_std_dev)
-    {
-      _modal_values.resize(_tally_score.size());
-      _modal_values[local_score].assign(_num_ext_filter_bins, std::vector<Real>(n_bins, 0.0));
-    }
+  }
+
+  // Only the (possibly relaxed) tally defines the field used by reconstruct(); the additional
+  // outputs must not overwrite it.
+  const bool is_field = &tally_vals == &_current_tally;
+  if (is_field)
+  {
+    _modal_values.resize(_tally_score.size());
+    _modal_values[local_score].assign(_num_ext_filter_bins, std::vector<Real>(n_bins, 0.0));
+    _modal_raw_values.resize(_tally_score.size());
+    _modal_raw_values[local_score].assign(_num_ext_filter_bins, std::vector<Real>(n_bins, 0.0));
+    _modal_std_devs.resize(_tally_score.size());
+    _modal_std_devs[local_score].assign(_num_ext_filter_bins, std::vector<Real>(n_bins, 0.0));
   }
 
   for (unsigned int ext_bin = 0; ext_bin < _num_ext_filter_bins; ++ext_bin)
@@ -217,13 +225,52 @@ FETMeshTally::storeResultsInner(const std::vector<unsigned int> & var_numbers,
         }
       }
 
-      if (norm_by_src_rate && !is_std_dev)
+      if (is_field)
+      {
         std::copy(
             values.begin(), values.end(), _modal_values[local_score][ext_bin].begin() + first);
+        for (int i = 0; i < n_modes; ++i)
+        {
+          const auto idx = ext_bin * n_bins + first + i;
+          _modal_raw_values[local_score][ext_bin][first + i] =
+              _current_raw_tally[local_score](idx) * factor;
+          _modal_std_devs[local_score][ext_bin][first + i] =
+              _current_raw_tally_std_dev[local_score](idx) * factor;
+        }
+      }
     }
   }
 
   return total;
+}
+
+int
+FETMeshTally::filterElement(const libMesh::Elem * elem,
+                            unsigned int local_score,
+                            unsigned int ext_bin) const
+{
+  int e = elem->id();
+  if (_use_dof_map)
+  {
+    if (e >= static_cast<int>(_element_to_bin_mapping.size()) ||
+        _element_to_bin_mapping[e] == INVALID_TALLY_BIN)
+      return -1;
+    e = _element_to_bin_mapping[e];
+  }
+
+  if (local_score >= _modal_values.size() || ext_bin >= _modal_values[local_score].size())
+    mooseError("The tally results have not been stored yet; cannot reconstruct the expansion.");
+
+  return _mesh_fet_filter->element(e).n_modes() == 0 ? -1 : e;
+}
+
+openmc::Position
+FETMeshTally::filterPosition(const libMesh::Point & p) const
+{
+  // positions in OpenMC are scaled; the filter removes its own translation internally, so add
+  // it here (the same convention as checkMeshTemplateAndTranslations)
+  const auto r = p * _openmc_problem.scaling() + _mesh_translation;
+  return openmc::Position(r(0), r(1), r(2));
 }
 
 Real
@@ -232,27 +279,47 @@ FETMeshTally::reconstruct(const libMesh::Elem * elem,
                           unsigned int local_score,
                           unsigned int ext_bin) const
 {
-  int e = elem->id();
-  if (_use_dof_map)
-  {
-    if (e >= static_cast<int>(_element_to_bin_mapping.size()) ||
-        _element_to_bin_mapping[e] == INVALID_TALLY_BIN)
-      return 0.0;
-    e = _element_to_bin_mapping[e];
-  }
-
-  if (local_score >= _modal_values.size() || ext_bin >= _modal_values[local_score].size())
-    mooseError("The tally results have not been stored yet; cannot reconstruct the expansion.");
-  if (_mesh_fet_filter->element(e).n_modes() == 0)
+  const int e = filterElement(elem, local_score, ext_bin);
+  if (e < 0)
     return 0.0;
 
-  // positions in OpenMC are scaled; the filter removes its own translation internally, so add
-  // it here (the same convention as checkMeshTemplateAndTranslations)
-  const auto r = p * _openmc_problem.scaling() + _mesh_translation;
   return _mesh_fet_filter->reconstruct(e,
-                                       openmc::Position(r(0), r(1), r(2)),
+                                       filterPosition(p),
                                        _modal_values[local_score][ext_bin].data() +
                                            _mesh_fet_filter->offset(e));
+}
+
+Real
+FETMeshTally::reconstructStdDev(const libMesh::Elem * elem,
+                                const libMesh::Point & p,
+                                unsigned int local_score,
+                                unsigned int ext_bin) const
+{
+  const int e = filterElement(elem, local_score, ext_bin);
+  if (e < 0)
+    return 0.0;
+
+  return quadratureStdDev(e,
+                          filterPosition(p),
+                          _modal_std_devs[local_score][ext_bin].data() +
+                              _mesh_fet_filter->offset(e));
+}
+
+Real
+FETMeshTally::reconstructRelError(const libMesh::Elem * elem,
+                                  const libMesh::Point & p,
+                                  unsigned int local_score,
+                                  unsigned int ext_bin) const
+{
+  const int e = filterElement(elem, local_score, ext_bin);
+  if (e < 0)
+    return 0.0;
+
+  const Real mean = _mesh_fet_filter->reconstruct(
+      e,
+      filterPosition(p),
+      _modal_raw_values[local_score][ext_bin].data() + _mesh_fet_filter->offset(e));
+  return mean == 0.0 ? 0.0 : reconstructStdDev(elem, p, local_score, ext_bin) / std::abs(mean);
 }
 
 #endif

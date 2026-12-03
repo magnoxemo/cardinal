@@ -18,6 +18,13 @@ MultiAppFETSolutionTransfer::validParams()
   params.addRequiredParam<std::string>(
       "fet_tally_object", "FET tally (FETMeshTally or FETSurfaceTally) to evaluate");
   params.addRequiredParam<std::string>("score", "Score of the tally to transfer, e.g. kappa_fission");
+  params.addParam<MooseEnum>(
+      "output",
+      getStatsOutputEnum(),
+      "The value to transfer: the expansion of the (relaxed) tally (mean), its standard deviation "
+      "(std_dev), or its relative error (rel_err). The standard deviation is combined in "
+      "quadrature from the modal standard deviations, neglecting the covariance between modes; it "
+      "and the relative error are those of the unrelaxed tally.");
   params.addParam<unsigned int>(
       "ext_bin", 0, "External filter bin; only needed if the tally has external filters");
 
@@ -42,6 +49,7 @@ MultiAppFETSolutionTransfer::MultiAppFETSolutionTransfer(const InputParameters &
     _tally_name(getParam<std::string>("fet_tally_object")),
     _score(getParam<std::string>("score")),
     _ext_bin(getParam<unsigned int>("ext_bin")),
+    _output(getParam<MooseEnum>("output").getEnum<statistics::OutputEnum>()),
     _surface_tol(getParam<Real>("surface_distance_tolerance"))
 {
   if (_to_var_names.size() != 1)
@@ -156,6 +164,25 @@ MultiAppFETSolutionTransfer::closestFacet(const unsigned int i_from,
   return facet;
 }
 
+template <typename Tally, typename Location>
+Real
+MultiAppFETSolutionTransfer::evaluate(const Tally & tally,
+                                      const Location location,
+                                      const Point & p) const
+{
+  switch (_output)
+  {
+    case statistics::OutputEnum::Mean:
+      return tally.reconstruct(location, p, _local_score, _ext_bin);
+    case statistics::OutputEnum::StDev:
+      return tally.reconstructStdDev(location, p, _local_score, _ext_bin);
+    case statistics::OutputEnum::RelError:
+      return tally.reconstructRelError(location, p, _local_score, _ext_bin);
+    default:
+      mooseError("Internal error: Unhandled statistics::OutputEnum enum.");
+  }
+}
+
 Real
 MultiAppFETSolutionTransfer::evaluateTally(const unsigned int i_from, const Point & p) const
 {
@@ -164,7 +191,8 @@ MultiAppFETSolutionTransfer::evaluateTally(const unsigned int i_from, const Poin
     const auto * elem = (*_point_locators[i_from])(p);
     if (!elem)
       return GeneralFieldTransfer::OutOfMeshValue;
-    return _mesh_tallies[i_from]->reconstruct(elem, p, _local_score, _ext_bin);
+    const auto & tally = *_mesh_tallies[i_from];
+    return evaluate(tally, elem, p);
   }
 
   Point p_facet;
@@ -172,7 +200,8 @@ MultiAppFETSolutionTransfer::evaluateTally(const unsigned int i_from, const Poin
   if (facet < 0)
     return GeneralFieldTransfer::OutOfMeshValue;
 
-  return _surface_tallies[i_from]->reconstruct(facet, p_facet, _local_score, _ext_bin);
+  const auto & tally = *_surface_tallies[i_from];
+  return evaluate(tally, facet, p_facet);
 }
 
 void

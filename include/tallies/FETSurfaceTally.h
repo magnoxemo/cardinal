@@ -44,6 +44,27 @@ public:
                    unsigned int local_score = 0,
                    unsigned int ext_bin = 0) const;
 
+  /**
+   * Evaluate the relative error of the most recently stored tally at a point: the standard
+   * deviation over the magnitude of the expansion, both of the unrelaxed tally. Zero where that
+   * expansion is zero. Arguments are the same as for reconstruct().
+   */
+  Real reconstructRelError(int facet,
+                           const libMesh::Point & p,
+                           unsigned int local_score = 0,
+                           unsigned int ext_bin = 0) const;
+
+  /**
+   * Evaluate the standard deviation of the expansion of the most recently stored tally on a
+   * facet. The modal standard deviations are those of the unrelaxed tally, combined in quadrature.
+   * Arguments are the same as for reconstruct().
+   * @return the standard deviation of the tally per unit area at the point
+   */
+  Real reconstructStdDev(int facet,
+                         const libMesh::Point & p,
+                         unsigned int local_score = 0,
+                         unsigned int ext_bin = 0) const;
+
   /// Expansion order used on every facet.
   int order() const { return _order; }
 
@@ -93,6 +114,17 @@ protected:
 
   /// Modal values, indexed by [local score][ext bin][filter bin]
   std::vector<std::vector<std::vector<Real>>> _modal_values;
+
+  /// Normalized modal values of the unrelaxed tally, with the same indexing as _modal_values
+  std::vector<std::vector<std::vector<Real>>> _modal_raw_values;
+
+  /// Normalized modal standard deviations, with the same indexing as _modal_values
+  std::vector<std::vector<std::vector<Real>>> _modal_std_devs;
+
+  /// Errors if the results of the requested bin have not been stored or the facet does not exist
+  void checkReconstructionArguments(int facet,
+                                    unsigned int local_score,
+                                    unsigned int ext_bin) const;
 
   /// Evaluate the expansion on a facet from the modal values of that facet
   /// in @facet face id

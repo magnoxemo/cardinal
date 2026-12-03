@@ -30,6 +30,27 @@ public:
                    unsigned int local_score = 0,
                    unsigned int ext_bin = 0) const;
 
+  /**
+   * Evaluate the relative error of the most recently stored tally at a point: the standard
+   * deviation over the magnitude of the expansion, both of the unrelaxed tally. Zero where that
+   * expansion is zero. Arguments are the same as for reconstruct().
+   */
+  Real reconstructRelError(const libMesh::Elem * elem,
+                           const libMesh::Point & p,
+                           unsigned int local_score = 0,
+                           unsigned int ext_bin = 0) const;
+
+  /**
+   * Evaluate the standard deviation of the expansion of the most recently stored tally at a
+   * point. The modal standard deviations are those of the unrelaxed tally, combined in quadrature.
+   * Arguments are the same as for reconstruct().
+   * @return the standard deviation of the tally per unit volume at the point
+   */
+  Real reconstructStdDev(const libMesh::Elem * elem,
+                         const libMesh::Point & p,
+                         unsigned int local_score = 0,
+                         unsigned int ext_bin = 0) const;
+
   /// The expansion is written to discontinuous linear Lagrange variables (one value per vertex)
   virtual std::string auxVariableFamily() const override { return _family; }
   virtual std::string auxVariableOrder() const override { return _nodal_variable_order; }
@@ -46,7 +67,7 @@ protected:
 
   /**
    * Stores the expansion evaluated at each element vertex in the aux variables, and caches the
-   * normalized modal values for reconstruct().
+   * normalized modal values and standard deviations for reconstruct() and reconstructStdDev().
    */
   virtual Real storeResultsInner(const std::vector<unsigned int> & var_numbers,
                                  unsigned int local_score,
@@ -63,6 +84,17 @@ protected:
    */
   Real quadratureStdDev(int e, const openmc::Position & r, const Real * sigmas) const;
 
+  /**
+   * Filter element index of a [Mesh] element, or -1 if the element is not tallied or has no modes.
+   * Errors if the results of the requested bin have not been stored yet.
+   */
+  int filterElement(const libMesh::Elem * elem,
+                    unsigned int local_score,
+                    unsigned int ext_bin) const;
+
+  /// Position in OpenMC coordinates of a point in the units of the [Mesh]
+  openmc::Position filterPosition(const libMesh::Point & p) const;
+
   /// Expansion order on every element
   /// This doesn't need to be uniform. Ig my future work is gonna be figuring out how to
   /// not make this uniform
@@ -74,6 +106,12 @@ protected:
 
   /// Normalized modal values, indexed by [local score][ext bin][filter bin]
   std::vector<std::vector<std::vector<Real>>> _modal_values;
+
+  /// Normalized modal values of the unrelaxed tally, with the same indexing as _modal_values
+  std::vector<std::vector<std::vector<Real>>> _modal_raw_values;
+
+  /// Normalized modal standard deviations, with the same indexing as _modal_values
+  std::vector<std::vector<std::vector<Real>>> _modal_std_devs;
 
   const std::string _family;
   const std::string _nodal_variable_order;

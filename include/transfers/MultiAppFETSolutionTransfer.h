@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MultiAppGeneralFieldTransfer.h"
+#include "CardinalEnums.h"
 #include "libmesh/point_locator_base.h"
 
 class FETMeshTally;
@@ -10,7 +11,8 @@ class FETSurfaceTally;
  * Transfers a functional expansion tally to the nodes of a target (sub)app mesh by evaluating the
  * expansion at the target points, instead of transferring an auxvariable. The point collection,
  * bounding box checks and parallel communication come from MultiAppGeneralFieldTransfer; only the
- * evaluation of the source is specialised.
+ * evaluation of the source is specialised. The expansion itself, its standard deviation or its
+ * relative error can be transferred.
  */
 class MultiAppFETSolutionTransfer : public MultiAppGeneralFieldTransfer
 {
@@ -33,6 +35,10 @@ private:
   /// Evaluate the tally of source problem i_from at a point in that app's frame
   Real evaluateTally(const unsigned int i_from, const Point & p) const;
 
+  /// Evaluate the requested quantity of a tally on an element (mesh) or facet (surface)
+  template <typename Tally, typename Location>
+  Real evaluate(const Tally & tally, const Location location, const Point & p) const;
+
   /**
    * Index of the surface tally facet closest to a point, or -1 if no facet is within
    * 'surface_distance_tolerance'. On success, p_facet is the closest point on that facet.
@@ -45,6 +51,8 @@ private:
   const std::string _score;
   /// External filter bin (0 if the tally has no external filters)
   const unsigned int _ext_bin;
+  /// Which quantity to transfer
+  const statistics::OutputEnum _output;
   /// Maximum distance between a target point and a tallied surface
   const Real _surface_tol;
   /// Index of the score within the tally; resolved when preparing the evaluation

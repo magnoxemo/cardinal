@@ -274,10 +274,25 @@ FETSurfaceTally::storeResultsInner(const std::vector<unsigned int> & var_numbers
     }
   }
 
-  if (!is_uncertainty)
+  // Only the (possibly relaxed) tally defines the field used by reconstruct(); the additional
+  // outputs must not overwrite it.
+  if (&tally_vals == &_current_tally)
   {
     _modal_values.resize(_tally_score.size());
     _modal_values[local_score] = modal;
+
+    _modal_raw_values.resize(_tally_score.size());
+    _modal_raw_values[local_score] = modal;
+    _modal_std_devs.resize(_tally_score.size());
+    _modal_std_devs[local_score] = modal;
+    for (unsigned int ext_bin = 0; ext_bin < _num_ext_filter_bins; ++ext_bin)
+      for (int i = 0; i < n_bins; ++i)
+      {
+        const auto idx = ext_bin * n_bins + i;
+        _modal_raw_values[local_score][ext_bin][i] = _current_raw_tally[local_score](idx) * factor;
+        _modal_std_devs[local_score][ext_bin][i] =
+            _current_raw_tally_std_dev[local_score](idx) * factor;
+      }
   }
 
   // Write the expansion into the discontinuous variable: the value at each vertex of a facet is
@@ -316,7 +331,8 @@ FETSurfaceTally::storeResultsInner(const std::vector<unsigned int> & var_numbers
           }
         }
         else
-          entry.first += reconstruct(e, *side->node_ptr(n), local_score, ext_bin);
+          entry.first += expansion(
+              e, *side->node_ptr(n), modal[ext_bin].data() + _surface_fet_filter->offset(e));
         entry.second++;
       }
     }
@@ -359,19 +375,50 @@ FETSurfaceTally::expansionStdDev(int facet, const libMesh::Point & p, const Real
   return std::sqrt(variance);
 }
 
-Real
-FETSurfaceTally::reconstruct(int facet,
-                             const libMesh::Point & p,
-                             unsigned int local_score,
-                             unsigned int ext_bin) const
+void
+FETSurfaceTally::checkReconstructionArguments(int facet,
+                                              unsigned int local_score,
+                                              unsigned int ext_bin) const
 {
   if (local_score >= _modal_values.size() || ext_bin >= _modal_values[local_score].size() ||
       _modal_values[local_score][ext_bin].empty())
     mooseError("The tally results have not been stored yet; cannot reconstruct the expansion.");
   if (facet < 0 || facet >= _surface_fet_filter->n_elements())
     mooseError("Facet index ", facet, " is out of range for the surface FET tally.");
+}
 
-  return expansion(facet, p, _modal_values[local_score][ext_bin].data() + _surface_fet_filter->offset(facet));
+Real
+FETSurfaceTally::reconstruct(int facet,
+                             const libMesh::Point & p,
+                             unsigned int local_score,
+                             unsigned int ext_bin) const
+{
+  checkReconstructionArguments(facet, local_score, ext_bin);
+  return expansion(
+      facet, p, _modal_values[local_score][ext_bin].data() + _surface_fet_filter->offset(facet));
+}
+
+Real
+FETSurfaceTally::reconstructStdDev(int facet,
+                                   const libMesh::Point & p,
+                                   unsigned int local_score,
+                                   unsigned int ext_bin) const
+{
+  checkReconstructionArguments(facet, local_score, ext_bin);
+  return expansionStdDev(
+      facet, p, _modal_std_devs[local_score][ext_bin].data() + _surface_fet_filter->offset(facet));
+}
+
+Real
+FETSurfaceTally::reconstructRelError(int facet,
+                                     const libMesh::Point & p,
+                                     unsigned int local_score,
+                                     unsigned int ext_bin) const
+{
+  checkReconstructionArguments(facet, local_score, ext_bin);
+  const Real mean = expansion(
+      facet, p, _modal_raw_values[local_score][ext_bin].data() + _surface_fet_filter->offset(facet));
+  return mean == 0.0 ? 0.0 : reconstructStdDev(facet, p, local_score, ext_bin) / std::abs(mean);
 }
 
 #endif
