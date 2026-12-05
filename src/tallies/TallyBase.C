@@ -554,6 +554,20 @@ TallyBase::setRelaxation(relaxation::RelaxationEnum relaxation_type, const Real 
   _relaxation_factor = relaxation_factor;
 }
 
+Real
+TallyBase::sumSpatialBins(unsigned int score, unsigned int ext_bin) const
+{
+  const unsigned int mapped_bins = _local_tally->n_filter_bins() / _num_ext_filter_bins;
+  const auto sums = _local_tally->results_.slice(
+      openmc::tensor::all, score, static_cast<int>(openmc::TallyResult::SUM));
+
+  Real sum = 0.0;
+  for (unsigned int m = 0; m < mapped_bins; ++m)
+    sum += sums[ext_bin * mapped_bins + m];
+
+  return sum;
+}
+
 void
 TallyBase::computeSumAndMean()
 {
@@ -561,14 +575,9 @@ TallyBase::computeSumAndMean()
   {
     _local_sum_tally[score] = 0.0;
 
-    const unsigned int mapped_bins = _local_tally->n_filter_bins() / _num_ext_filter_bins;
     for (unsigned int ext = 0; ext < _num_ext_filter_bins; ++ext)
-      for (unsigned int m = 0; m < mapped_bins; ++m)
-        if (!_ext_bins_to_skip[ext])
-          _local_sum_tally[score] += _local_tally->results_.slice(
-              openmc::tensor::all,
-              score,
-              static_cast<int>(openmc::TallyResult::SUM))[ext * mapped_bins + m];
+      if (!_ext_bins_to_skip[ext])
+        _local_sum_tally[score] += sumSpatialBins(score, ext);
 
     _local_mean_tally[score] = _local_sum_tally[score] / _local_tally->n_realizations_;
     if (addingGlobalTally())

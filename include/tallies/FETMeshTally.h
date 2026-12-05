@@ -65,6 +65,9 @@ protected:
   virtual openmc::MeshFilter * createMeshFilter() override;
   virtual void configureMeshFilter() override;
 
+  /// Only the zeroth mode of each element is the integral of the score over that element
+  virtual Real sumSpatialBins(unsigned int score, unsigned int ext_bin) const override;
+
   /**
    * Stores the expansion evaluated at each element vertex in the aux variables, and caches the
    * normalized modal values and standard deviations for reconstruct() and reconstructStdDev().

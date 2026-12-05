@@ -286,6 +286,16 @@ protected:
                                  bool norm_by_src_rate = true) = 0;
 
   /**
+   * Sum of a score over the spatial bins of one external filter bin, accumulated over all
+   * realizations. By default, every spatial bin is an integral of the score and is included;
+   * tallies whose filter also has bins which are not integrals must override this.
+   * @param[in] score index into the tally's local array of scores
+   * @param[in] ext_bin the external filter bin
+   * @return the sum over the spatial bins
+   */
+  virtual Real sumSpatialBins(unsigned int score, unsigned int ext_bin) const;
+
+  /**
    * Set an auxiliary elemental variable to a specified value
    * @param[in] var_num variable number
    * @param[in] elem_ids element IDs to set

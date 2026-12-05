@@ -217,6 +217,22 @@ FETSurfaceTally::buildFacetSideMap(const std::vector<int32_t> & surface_indices)
   mooseError("Surface FET tallies require OpenMC to be built with XDG (OPENMC_USE_XDG=ON)!");
 #endif
 }
+
+Real
+FETSurfaceTally::sumSpatialBins(unsigned int score, unsigned int ext_bin) const
+{
+  const auto n_bins = _surface_fet_filter->n_bins();
+  const auto sums = _local_tally->results_.slice(
+      openmc::tensor::all, score, static_cast<int>(openmc::TallyResult::SUM));
+
+  Real sum = 0.0;
+  for (int e = 0; e < _surface_fet_filter->n_elements(); ++e)
+    if (_surface_fet_filter->element(e).n_modes() > 0) // facets without modes own no bins
+      sum += sums[ext_bin * n_bins + _surface_fet_filter->offset(e)];
+
+  return sum;
+}
+
 Real
 FETSurfaceTally::storeResultsInner(const std::vector<unsigned int> & var_numbers,
                                    unsigned int local_score,

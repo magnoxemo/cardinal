@@ -97,6 +97,9 @@ protected:
    */
   void buildFacetSideMap(const std::vector<int32_t> & surface_indices);
 
+  /// Only the zeroth mode of each facet is the integral of the score over that facet
+  virtual Real sumSpatialBins(unsigned int score, unsigned int ext_bin) const override;
+
   virtual Real storeResultsInner(const std::vector<unsigned int> & var_numbers,
                                  unsigned int local_score,
                                  const std::vector<OMCTensor> & tally_vals,

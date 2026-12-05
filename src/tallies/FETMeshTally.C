@@ -66,6 +66,21 @@ FETMeshTally::configureMeshFilter()
 }
 
 Real
+FETMeshTally::sumSpatialBins(unsigned int score, unsigned int ext_bin) const
+{
+  const auto n_bins = _mesh_fet_filter->n_bins();
+  const auto sums = _local_tally->results_.slice(
+      openmc::tensor::all, score, static_cast<int>(openmc::TallyResult::SUM));
+
+  Real sum = 0.0;
+  for (int e = 0; e < _mesh_fet_filter->n_elements(); ++e)
+    if (_mesh_fet_filter->element(e).n_modes() > 0) // elements without modes own no bins
+      sum += sums[ext_bin * n_bins + _mesh_fet_filter->offset(e)];
+
+  return sum;
+}
+
+Real
 FETMeshTally::quadratureStdDev(int e, const openmc::Position & r, const Real * sigmas) const
 {
   // f(r) = sum_i c_i a_i psi_i(r) with c_i = N_i^2 / volume, so, neglecting the covariance between
@@ -227,8 +242,7 @@ FETMeshTally::storeResultsInner(const std::vector<unsigned int> & var_numbers,
 
       if (is_field)
       {
-        std::copy(
-            values.begin(), values.end(), _modal_values[local_score][ext_bin].begin() + first);
+        std::copy( values.begin(), values.end(), _modal_values[local_score][ext_bin].begin() + first);
         for (int i = 0; i < n_modes; ++i)
         {
           const auto idx = ext_bin * n_bins + first + i;
